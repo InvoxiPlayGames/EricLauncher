@@ -445,11 +445,9 @@ namespace EricLauncher
         {
             IEnumerable<string> files;
             string manifestfolder = "/Epic/EpicGamesLauncher/Data/Manifests";
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) // .NET 7 doesn't make SpecialFolder.LocalAppliactionData go to the correct folder :)
-                manifestfolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), "Library", "Application Support") + manifestfolder;
-            else if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
                 manifestfolder = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData) + manifestfolder;
-            else
+            else // MAYBE option to specify a Windows/Wine dir to read manifests from?
                 return null;
 
             try
@@ -526,11 +524,7 @@ namespace EricLauncher
         }
 
         static EGLManifest? GetEGLv2Manifest(string executable_name)
-        {
-            // TODO check windows and macOS
-            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                return null;
-            
+        {            
             string eglv2InstallationsPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) +
                 "/com.epicgames.eglv2/installations.jsonl";
 
