@@ -42,6 +42,7 @@ namespace EricLauncher
             bool needs_code_login = false;
             EpicLogin login = new EpicLogin();
             EpicAccount? account = null;
+            ICompatibilityLayer? compat = null;
 
             // parse the cli arguments
             string? account_id = null;
@@ -109,9 +110,8 @@ namespace EricLauncher
                 offline = false;
             }
 
-            // always run as a dry run if we're on Linux or FreeBSD
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
-                RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD))
+            // always run as a dry run if we're on FreeBSD
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD))
                 dry_run = true;
 
             // if we're launching fortnite, do an update check
@@ -293,6 +293,22 @@ namespace EricLauncher
                 Console.WriteLine("(Try launching the game via the Epic Games Launcher at least once.)");
             }
 
+            // try to find the ompatibility manifest for the game on Linux
+            // TODO get the heroic compatibility data too
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            {
+                if (manifest != null)
+                {
+                    compat = GetEGLv2Compat(manifest.AppName, exe_name);
+                }
+                if (compat == null && !dry_run)
+                {
+                    Console.WriteLine("Couldn't load compatibility data!");
+                    Console.WriteLine("(Try launching the game via the Epic Games Launcher at least once.)");
+                    return; // would force dry run but that shows credentials which is a bad idea
+                }
+            }
+
             // launch the game
             string exchange = "";
             if (!offline)
@@ -355,7 +371,7 @@ namespace EricLauncher
             }
 
             Console.WriteLine("Launching game...");
-            Process game = await LaunchGame(exe_name, exchange, account, manifest, dry_run, offline, extra_args);
+            Process game = await LaunchGame(exe_name, exchange, account, manifest, dry_run, offline, extra_args, compat);
             if (stay_open && !dry_run)
             {
                 game.WaitForExit();
@@ -363,11 +379,13 @@ namespace EricLauncher
             }
         }
 
-        static async Task<Process> LaunchGame(string filename, string? exchange, EpicAccount? account, EGLManifest? manifest, bool dry_run, bool skip_ovt, string launch_args)
+        static async Task<Process> LaunchGame(string filename, string? exchange, EpicAccount? account, EGLManifest? manifest, bool dry_run, bool skip_ovt, string launch_args, ICompatibilityLayer? compatibilityLayer = null)
         {
             Process p = new Process();
             p.StartInfo.FileName = filename;
             p.StartInfo.WorkingDirectory = Path.GetDirectoryName(filename);
+            if (compatibilityLayer != null)
+                compatibilityLayer.SetupStartInfo(p.StartInfo);
             p.StartInfo.ArgumentList.Add($"-epicenv=Prod");
             p.StartInfo.ArgumentList.Add($"-epiclocale=en-US");
             p.StartInfo.ArgumentList.Add($"-EpicPortal");
@@ -417,11 +435,21 @@ namespace EricLauncher
                 p.Start();
             else
             {
-                string full_command = filename + " ";
+                string full_command = p.StartInfo.FileName + " ";
+                if (p.StartInfo.FileName.Contains(" "))
+                    full_command = "\"" + p.StartInfo.FileName.Replace("\"", "\\\"") + "\" ";
                 foreach (string arg in p.StartInfo.ArgumentList)
                 {
-                    full_command += arg + " ";
+                    if (arg.Contains(" "))
+                        full_command += "\"" + arg.Replace("\"", "\\\"") + "\" ";
+                    else
+                        full_command += arg + " ";
                 }
+                // noisy... should probably keep track of what keys we add/change compared to the current env?
+                // foreach (string key in p.StartInfo.EnvironmentVariables.Keys)
+                // {
+                //     Console.WriteLine(key + "=" + p.StartInfo.EnvironmentVariables[key]);
+                // }
                 Console.WriteLine("Launch: " + full_command);
             }
 
@@ -654,6 +682,36 @@ namespace EricLauncher
             }
             catch { }
             return;
+        }
+
+        static ICompatibilityLayer? GetEGLv2Compat(string appId, string gameExec)
+        {
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+                return null;
+            
+            string compatBasePath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+                + "/com.epicgames.eglv2/compat/";
+            
+            string compatRuntimeBasePath = Path.Join(compatBasePath, "runtime");
+
+            string compatDataPath = Path.Join(compatBasePath, "compatdata", appId);
+
+            if (File.Exists(Path.Join(compatDataPath, "version")))
+            {
+                string compatToolVersion = File.ReadAllLines(Path.Join(compatDataPath, "version"))[0];
+                // check if it's proton
+                // TODO does eglv2 support the full steam compat manifest scheme or just hardcode proton?
+                // either one would be really really funny
+                if (File.Exists(Path.Join(compatRuntimeBasePath, compatToolVersion, "proton")))
+                {
+                    return new ProtonCompatibilityLayer(
+                        Path.Join(compatRuntimeBasePath, compatToolVersion),
+                        compatDataPath,
+                        Path.GetDirectoryName(gameExec)
+                    );
+                }
+            }
+            return null;
         }
     }
 }
