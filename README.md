@@ -2,7 +2,7 @@
 
 A very bare-bones launcher for Epic Games Store games **that have already been
 installed via the official launcher**. Designed for Windows and written in C#
-using .NET 8.0.
+using .NET 10.0.
 
 This application was written for personal usage and isn't 100% user oriented.
 If you're looking for something more stable, tested, reliable, featureful
@@ -22,7 +22,7 @@ sniped at 2nd in a Battle Royale, or thermonuclear war.**
   line.)
 - Checking for Fortnite updates. (if an update is available, the game will not
   launch.)
-- Windows and macOS support, as well as providing launch args on Linux.
+- Windows, macOS and Linux support.
 - Support for at least some games. (tested with Fortnite, Borderlands 3, Death
   Stranding and FUSER.)
     - Including games that require ownership tokens. (in theory)
@@ -33,7 +33,7 @@ sniped at 2nd in a Battle Royale, or thermonuclear war.**
 This is designed to be run from the command line, but you can drag and drop a
 game's primary executable onto it and it should work.
 
-**For Fortnite, the game's primary executable is always FortniteLauncher.exe**
+**For Fortnite, the game's primary executable is always FortniteBootstrapper.exe**
 
 Alternatively you could make a batch file or shortcut, or create a shortcut in
 a launcher such as Steam - pointing to EricLauncher, with the game you want to
@@ -43,6 +43,8 @@ launch as the launch arguments
 
 Add EricLauncher.exe as a non-Steam shortcut, then set the launch arguments on
 the shortcut to be the path to your game's executable.
+
+**For Fortnite, this is always FortniteBootstrapper.exe!**
 
 ![Steam Properties window for a game named 'Fortnite', which shows the 'Target' as being 'EricLauncher.exe' and 'Launch Options' as being 'FortniteLauncher.exe'](readme_assets/steam_example.png)
 
@@ -73,14 +75,15 @@ For best results, make sure the game has been launched at least once by the
 official Epic Games Launcher, and the provided executable path is the same one
 that gets launched by the official launcher.
 
-(Heroic support is preliminary but should work on Windows, use `--heroic`)
+You can log out of EricLauncher by running `EricLauncher.exe logout`, and you
+can delete all stored data from the following directories:
 
-Epic Games session files are stored in `%localappdata%\EricLauncher`. You can
-log out of EricLauncher by running `EricLauncher.exe logout`.
+* **Windows**: `%localappdata%/EricLauncher`
+* **macOS**: `~/Library/Application Support/EricLauncher`
+* **Linux/FreeBSD**: `$XDG_DATA_HOME/EricLauncher` (`~/.local/share/EricLauncher`)
 
 ## TODO
 
 - Fetching manifest online when one can't be found in the local cache.
   - and also from Heroic/Legendary launchers cache, on macOS and Linux.
-- Support for launching games under Proton on Linux.
-  - ...and Crossover/GPTK on macOS.
+- Support for launching games under CrossOver/GPTK on macOS.
