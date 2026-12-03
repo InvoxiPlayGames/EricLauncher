@@ -116,13 +116,13 @@ namespace EricLauncher
 
             // if we're launching fortnite, do an update check
             if (!skip_fortnite_update && !offline &&
-                Path.GetFileName(exe_name).ToLower() == "fortnitelauncher.exe")
+                (Path.GetFileName(exe_name).ToLower() == "fortnitelauncher.exe" || Path.GetFileName(exe_name).ToLower() == "fortnitebootstrapper.exe"))
             {
                 Console.WriteLine("Checking for Fortnite updates...");
                 // traverse back to the cloud content json
                 try
                 {
-                    string cloudcontent_path = Path.GetDirectoryName(exe_name) + @"\..\..\..\Cloud\cloudcontent.json";
+                    string cloudcontent_path = Path.GetDirectoryName(exe_name) + @"/../../../Cloud/cloudcontent.json";
                     string jsonstring = File.ReadAllText(cloudcontent_path);
                     FortniteCloudContent? cloudcontent = JsonSerializer.Deserialize<FortniteCloudContent>(jsonstring);
                     Console.WriteLine($"Current version: {cloudcontent!.BuildVersion!} ({cloudcontent!.Platform!})");
@@ -268,11 +268,20 @@ namespace EricLauncher
                 // load the manifest from the legendary cache if specified as an argument
                 if (heroic_manifest)
                     manifest = GetLegendaryManifest(Path.GetFileName(exe_name));
-                // always use FortniteLauncher's manifest for FortniteClient binaries
-                else if (Path.GetFileName(exe_name).ToLower().StartsWith("fortniteclient"))
-                    manifest = GetEGLManifest("FortniteLauncher.exe");
-                else
-                    manifest = GetEGLManifest(Path.GetFileName(exe_name));
+                // always use FortniteBootstrapper's manifest for FortniteClient binaries
+                else if (Path.GetFileName(exe_name).ToLower().StartsWith("fortniteclient") ||
+                    Path.GetFileName(exe_name).ToLower() == "fortnitelauncher.exe") {
+                    manifest = GetEGLManifest("FortniteBootstrapper.exe");
+                    if (manifest == null) // fallback (this wont happen)
+                        manifest = GetEGLManifest("FortniteLauncher.exe");
+                    if (manifest == null) // fallback (this also won't happen)
+                        manifest = GetEGLManifest(Path.GetFileName(exe_name));
+                } else {
+                    // try EGLv2 before original EGL, just in case
+                    manifest = GetEGLv2Manifest(Path.GetFileName(exe_name));
+                    if (manifest == null)
+                        manifest = GetEGLManifest(Path.GetFileName(exe_name));
+                }
             } else if (!no_manifest && manifest_path != null)
             {
                 string jsonstring = File.ReadAllText(manifest_path);
@@ -438,8 +447,10 @@ namespace EricLauncher
             string manifestfolder = "/Epic/EpicGamesLauncher/Data/Manifests";
             if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) // .NET 7 doesn't make SpecialFolder.LocalAppliactionData go to the correct folder :)
                 manifestfolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), "Library", "Application Support") + manifestfolder;
-            else
+            else if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
                 manifestfolder = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData) + manifestfolder;
+            else
+                return null;
 
             try
             {
@@ -466,10 +477,11 @@ namespace EricLauncher
 
         static EGLManifest? GetLegendaryManifest(string executable_name)
         {
-            // we don't yet support
-            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            // TODO check macOS
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && !RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
                 return null;
 
+            // TODO standalone non-heroic legendary
             string legendaryInstalledPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) +
                 "/heroic/legendaryConfig/legendary/installed.json";
 
@@ -510,6 +522,63 @@ namespace EricLauncher
                     }
                 }
             } catch { }
+            return null;
+        }
+
+        static EGLManifest? GetEGLv2Manifest(string executable_name)
+        {
+            // TODO check windows and macOS
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+                return null;
+            
+            string eglv2InstallationsPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) +
+                "/com.epicgames.eglv2/installations.jsonl";
+
+            // enumerate through each of the installations, its like a log type thing it sucks wtf
+            Dictionary<string, EGLv2InstallInfo> installs = new();
+            try
+            {
+                string[] lines = File.ReadAllLines(eglv2InstallationsPath);
+                bool firstLineRead = false;
+                foreach (string line in lines)
+                {
+                    if (!firstLineRead)
+                    {
+                        // first line contains the version number but we dont care about that rn
+                        firstLineRead = true;
+                        continue;
+                    }
+                    EGLv2InstallInfo? install = JsonSerializer.Deserialize<EGLv2InstallInfo>(line);
+                    if (install != null && install.installationId != null)
+                        installs[install.installationId] = install;
+                }
+            } catch {}
+            // now that we've got all the installations actually try to find the valid one
+            try
+            {
+                foreach (EGLv2InstallInfo install in installs.Values)
+                {
+                    if (install.deleted)
+                        continue; // dont care about deleted ones
+                    if (!install.complete)
+                        continue;
+                    if (install.launchExecutable != null &&
+                        Path.GetFileName(install.launchExecutable).ToLower() == executable_name.ToLower())
+                    {
+                        // another fake EGLManifest yep yep
+                        EGLManifest proper = new();
+                        proper.AppName = install.artifactId;
+                        proper.CatalogNamespace = install.@namespace;
+                        proper.LaunchExecutable = install.launchExecutable;
+                        proper.InstallLocation = install.dir;
+                        proper.LaunchCommand = install.launchCommand;
+                        // TODO surely there's a value that specifies OwnershipToken
+                        proper.MainGameAppName = install.artifactId;
+                        proper.MainGameCatalogNamespace = install.@namespace;
+                        return proper;
+                    }
+                }
+            } catch {}
             return null;
         }
 
